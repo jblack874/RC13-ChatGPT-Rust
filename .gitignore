@@ -1,0 +1,15 @@
+/target/
+/evidence/
+/recovery/
+__pycache__/
+*.pyc
+.venv/
+.env
+.env.*
+*.zip
+*.bundle
+*.log
+*.pem
+*.key
+*.pfx
+*.crdownload
