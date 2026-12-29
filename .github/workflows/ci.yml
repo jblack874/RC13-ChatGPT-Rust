@@ -1,5 +1,7 @@
 name: RC13 synthetic acceptance
 on: [push, pull_request]
+permissions:
+  contents: read
 jobs:
   gate:
     strategy:
@@ -12,4 +14,5 @@ jobs:
         with:
           python-version: '3.12'
       - run: rustup show
+      - run: python -m unittest test_cover04 test_corpus04 -v
       - run: python sprint.py --seconds 30 --workers 2
