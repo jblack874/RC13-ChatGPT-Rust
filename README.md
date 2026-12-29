@@ -218,3 +218,7 @@ The sustained native sweep used 10 workers and advanced through **79,150,592 see
 ### Independent comparisons
 
 [RC13 ResearchEngine Benchmarks](https://github.com/jblack874/RC13-ResearchEngine-Benchmarks) maintains the common baseline, independent experimental branches and comparison harness. This repository owns the primary engine and its own version sequence. Compare only matched inputs, hardware, budgets and revisions. Timings and acceptance decisions from the comparison project stay with those builds.
+
+## Experimental branch work
+
+[DEV06 lab](labs/README.md) adds a bounded independent-transversal census with an independent Python reviewer. The [DEV05 hour runner](ops05/RUN.md) is a separate companion. Build the exact PR 4 distribution from a checkout containing its commit with `python ops05/package.py`. The extension preserves the measured source tree and does not include lab code in the timed package.

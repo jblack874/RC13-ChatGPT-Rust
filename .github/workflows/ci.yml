@@ -23,3 +23,35 @@ jobs:
         run: python -m unittest test_cert05 -v
       - name: Compare DEV04.1 with DEV05 on 6000 fixed inputs
         run: python -u bench05.py
+  review:
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, windows-latest]
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - run: python -B -m unittest labs.test_harness -v
+      - run: python -B -m unittest test_review -v
+        working-directory: labs/itc
+      - run: python -B -u labs/run.py
+      - name: Rebuild the frozen PR 4 source and exercise its separate timer
+        run: |
+          python -B ops05/package.py
+          python -m zipfile -e RC13_DEV05_PR4_143886eb_1H.zip isolated
+          python -B -u isolated/run_hour.py --smoke
+  census-four:
+    runs-on: ubuntu-latest
+    timeout-minutes: 35
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - run: python -B -u labs/run.py --four
