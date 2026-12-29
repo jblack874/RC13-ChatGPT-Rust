@@ -9,7 +9,7 @@
         "-u",
         "math_sprint.py",
         "--seconds",
-        "600",
+        "1500",
         "--workers",
         "auto",
         "--resume"

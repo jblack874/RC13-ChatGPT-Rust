@@ -17,3 +17,5 @@ jobs:
       - run: python -m unittest test_cover04 test_corpus04 -v
       - run: python sprint.py --seconds 30 --workers 2
       - run: python -u math_sprint.py --seconds 30 --workers 2
+      - name: Replay packaged mathematical evidence
+        run: python -c "import pathlib, subprocess, sys; p, = pathlib.Path('evidence').glob('DEV04_*_audit.zip'); subprocess.check_call([sys.executable, 'review04.py', str(p)])"

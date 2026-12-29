@@ -14,6 +14,9 @@ import subprocess as sp
 import sys
 import time
 import traceback
+import threading
+import shutil
+import optpool04, optgates04, transitions04, research04
 import zipfile
 
 from catalog04 import census
@@ -27,6 +30,7 @@ from telemetry04 import Monitor
 ROOT = Path(__file__).resolve().parent
 E = ROOT / "evidence"
 EXE = ROOT / "target" / "release" / ("math04.exe" if os.name == "nt" else "math04")
+OPT = EXE.with_name('opt04'+EXE.suffix)
 BATCH = 128
 clock = time.monotonic
 
@@ -197,17 +201,22 @@ def audit_stats(state):
     require(state["relabels"] == state["batches"], "missing relabel tests")
 
 
-def sweep(pool, mon, d, key, limit, seconds, start_time, resume):
+def sweep(pool, mon, d, key, limit, seconds, start_time, resume, continuing=False):
     checkpoint = E/"resume04.json"
     state = dict(key=key, next=0, batches=0, relabels=0, families={}, spent=0, complete=False)
     if resume and checkpoint.exists():
         envelope = json.loads(checkpoint.read_text())
         prev = envelope["state"]
-        if prev["key"] == key and not prev["complete"]:
+        if prev["key"] == key and (not prev["complete"] or continuing):
             require(digest(prev) == envelope["sha256"], "checkpoint checksum")
             audit_stats(prev)
             save(d/"resumed_from.json", envelope)
             state = prev
+            if prev["complete"]:
+                save(d/"search.json",state)
+                return dict(first_seed=state["next"],next_seed=state["next"],new_cases=0,
+                            relabels=state["relabels"],largest_gap=max(x["best_gap"]["value"]
+                            for x in state["families"].values()),reused_completed_phase=True)
             print(f"  Resuming at seed {state['next']:,}",flush=True)
     state["run"] = d.name
     cursor = state["next"]
@@ -247,7 +256,7 @@ def sweep(pool, mon, d, key, limit, seconds, start_time, resume):
                     distribution[r["worker"]] += 1
                 state.update(next=s+BATCH,batches=state["batches"]+1,relabels=state["relabels"]+1)
                 elapsed = clock()-begin
-                done = elapsed >= target
+                done = elapsed >= target or state["next"] >= 262144
                 if clock() >= next_log or done or s == cursor:
                     snapshot(False)
                     next_log = clock()+5
@@ -316,7 +325,20 @@ def run(args):
     print(f"RC13 DEV04 | {args.seconds}s target | {limit} logical CPU budget | {d}", flush=True)
     mon = Monitor(d).start()
     def stage(name,fn,ready=True):
-        return gate(d,rows,name,fn,ready)
+        finished = threading.Event()
+        def heartbeat():
+            while not finished.wait(7):
+                if name not in ("Whole graph proof search","Five-family seeded search"):
+                    host = mon.latest
+                    print(f"  {name} | elapsed {clock()-start_time:.0f}s | CPU {host.get('cpu_pct','-')}% | "
+                          f"free {host.get('available_MiB','-')} MiB", flush=True)
+        worker = threading.Thread(target=heartbeat,daemon=True)
+        worker.start()
+        try:
+            return gate(d,rows,name,fn,ready)
+        finally:
+            finished.set()
+            worker.join()
     def command(*cmd):
         with (d/"commands.log").open("ab") as log:
             log.write(("+ "+" ".join(cmd)+"\n").encode())
@@ -328,7 +350,7 @@ def run(args):
         return binaries()
     def binaries():
         from rc13.native import NATIVE
-        return {f.name:sha(f) for f in (EXE,NATIVE)}
+        return {f.name:sha(f) for f in (EXE,NATIVE,OPT)}
     def tools():
         rust = sp.check_output(["rustc","-vV"],text=True,timeout=15)
         cargo = sp.check_output(["cargo","-V"],text=True,timeout=15).strip()
@@ -338,7 +360,7 @@ def run(args):
         if os.name == "nt" and ("ARM64" in arch or "AARCH64" in arch):
             require(host == "aarch64-pc-windows-msvc", "need Windows ARM64 MSVC Rust")
         print(f"  {host} | Python {platform.python_version()} | {cargo}")
-        return dict(rustc=rust, cargo=cargo,host=host)
+        return dict(rustc=rust, cargo=cargo,host=host,free_disk_MiB=shutil.disk_usage(d).free//(1<<20))
     def check_source():
         spec = sources()
         save(d/"source.json",spec)
@@ -356,6 +378,9 @@ def run(args):
     def with_pool(w,fn):
         with Pool(EXE,w,mon,d) as pool:
             return fn(pool)
+    def with_opt(w,fn):
+        with optpool04.OptPool(OPT,w,mon,d) as pool:
+            return fn(pool,d)
     def unchanged():
         require(digest(sources()) == source_digest and binaries() == binary_sha, "source or binary changed")
         return dict(verified=True)
@@ -374,7 +399,8 @@ def run(args):
         tool_ok = stage("Toolchain",tools)
         stage("Existing Python tests",lambda: command(sys.executable,"-m","unittest","discover","-s","tests","-v"))
         stage("DEV04 Python tests",lambda: command(sys.executable,"-m","unittest","-v",
-                                                    "test_cover04","test_corpus04","test_math_sprint"))
+                                                    "test_cover04","test_corpus04","test_math_sprint",
+                                                    "test_cert04","test_whole04","test_transitions04"))
         stage("Locked Rust tests",lambda: command("cargo","test","--locked","--offline"))
         built = stage("Locked release build",build,source_ok and tool_ok)
         if built:
@@ -385,15 +411,33 @@ def run(args):
         stage("Every control size vs decision kernel",lambda: predecessor(d),built)
         stage("Finite census and direct subset checks",
               lambda: with_pool(min(limit,4),lambda p: catalogue(p,d)),built)
+        stage("Whole graph controls and tamper checks",lambda: with_opt(1,optgates04.controls_gate),built)
+        stage("Whole graph census",lambda: with_opt(min(4,limit),optgates04.census_gate),built)
+        stage("One-edge transitions",lambda: transitions04.run(d))
+        matched = stage("Optimum worker calibration",lambda: optpool04.calibrate(OPT,limit,mon,d),built)
+        optw = rows[-1]["result"]["selected"] if matched else 1
         calibrated = stage("Rust worker calibration",lambda: calibrate(limit,mon,d),built)
         width = rows[-1]["result"]["selected"] if calibrated else 1
         if args.workers != "auto":
             width = limit
         key = digest([source_digest,binary_sha,args.seconds,args.workers,limit,platform.python_version()])
+        session = E/"pending04.json"
+        continuing = args.resume and session.exists() and session.read_text().strip() == key
+        if built:
+            session.write_text(key)
+        quota = min(180, max(3, args.seconds*0.15))
         searched = stage("Five-family seeded search",
                          lambda: with_pool(budget(mon,width),
-                         lambda p: sweep(p,mon,d,key,limit,args.seconds,start_time,args.resume)),built)
+                         lambda p: sweep(p,mon,d,key,limit,quota,clock(),continuing,continuing)),built)
         stage("Single-worker replay of extrema",lambda: with_pool(1,lambda p: replay(p,d)),searched)
+        remaining = args.seconds-(clock()-start_time)
+        if continuing and searched and (d/"resumed_from.json").exists():
+            remaining -= json.loads((d/"resumed_from.json").read_text())["state"]["spent"]
+        proof = stage("Whole graph proof search",lambda: research04.research(
+                      OPT,budget(mon,optw),limit,mon,d,key,remaining,continuing),built)
+        interval_count = rows[-1]["result"]["unresolved"] if proof else None
+        stage("All sampled optimality gaps closed",lambda: require(interval_count==0,
+              f"{interval_count} unresolved intervals. See unresolved.jsonl."),proof)
         stage("Final source and binary reconciliation",unchanged,built)
     except BaseException as exc:
         error = "Interrupted" if isinstance(exc,KeyboardInterrupt) else traceback.format_exc()
@@ -401,16 +445,24 @@ def run(args):
     finally:
         telemetry = mon.stop()
         stage("Telemetry coverage",verify_telemetry)
-        ok = error is None and len(rows)==16 and all(r["status"]=="PASS" for r in rows)
+        ok = error is None and len(rows)==22 and all(r["status"]=="PASS" for r in rows)
         status = "PASS" if ok else "HOLD"
-        summary = dict(schema="rc13.dev04.audit.v1",status=status,run=d.name,utc=stamp(),
+        summary = dict(schema="rc13.dev04.audit.v2",version="0.4.1",
+                       repository="jblack874/RC13-ChatGPT-Rust",branch="dev04",
+                       predecessor="8360957b78dedc4aada30f54a764d1238fdba6c7",
+                       run_mode="research" if args.seconds >= 1200 else "smoke",
+                       command=f"python -u math_sprint.py --seconds {args.seconds} --workers {args.workers}"+
+                               (" --resume" if args.resume else ""),status=status,run=d.name,utc=stamp(),
                        elapsed_seconds=round(clock()-start_time,3),target_seconds=args.seconds,
                        host=platform.platform(),machine=platform.machine(),python=platform.python_version(),
                        logical_cpus=os.cpu_count(),workers=args.workers, source_digest=source_digest,
                        error=error,gates=rows,telemetry=telemetry,
-                       scope="Synthetic K4-free graphs only. Four anchors, orders 4 to 20. No historical promotion.")
+                       scope="Synthetic K4-free graphs only. Whole graphs 0 to 20, four anchors 4 to 20. No historical promotion.")
         save(d/"summary.json",summary)
+        research04.write_report(d,summary)
         archive = package(d)
+        if ok:
+            session.unlink(missing_ok=True)
         print(f"RC13 DEV04 COMPLETE | {status} | {summary['elapsed_seconds']}s",flush=True)
         print(f"RETURN AUDIT: {archive}\nSHA256: {sha(archive)}",flush=True)
     return 0 if ok else 1
@@ -418,7 +470,7 @@ def run(args):
 
 if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("--seconds",type=int,default=600)
+    parser.add_argument("--seconds",type=int,default=1500)
     parser.add_argument("--workers",default="auto")
     parser.add_argument("--resume",action="store_true")
     opts = parser.parse_args()
