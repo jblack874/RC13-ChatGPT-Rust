@@ -22,6 +22,15 @@ def evaluate(payload):
             "witness_vertices":vertices(native["witness"],job["n"]) if native["witness"] is not None else None,
             "scope":"Fresh RC13 synthetic graph only"}
 
+def batch(payload):
+    if not isinstance(payload,list) or not 1<=len(payload)<=32:
+        raise ValueError("Use 1 to 32 jobs")
+    jobs=[normalize(j) for j in payload]
+    ans=run_batch(jobs, min(4,len(jobs)))
+    for j,r in zip(jobs,ans["results"],strict=True):
+        verify_result(j,r,oracle(j))
+    return dict(batch=ans,checked=len(jobs))
+
 class Handler(BaseHTTPRequestHandler):
     def send_json(self,code,data):
         self.respond(code,json.dumps(data).encode("utf-8"),"application/json; charset=utf-8")
@@ -48,7 +57,7 @@ class Handler(BaseHTTPRequestHandler):
     def do_POST(self):
         if not self.valid_host():
             self.send_json(403,{"error":"Local host required"});return
-        if self.path!="/api/run":
+        if self.path not in ("/api/run","/api/batch"):
             self.send_json(404,{"error":"Not found"});return
         origin=self.headers.get("Origin")
         if origin not in (None,f"http://127.0.0.1:{self.server.server_port}",f"http://localhost:{self.server.server_port}"):
@@ -59,7 +68,13 @@ class Handler(BaseHTTPRequestHandler):
             size=int(self.headers.get("Content-Length","0"))
             if not 1<=size<=8192: raise ValueError("Input length outside limits")
             payload=json.loads(self.rfile.read(size))
-            self.send_json(200,evaluate(payload))
+            result=(batch if self.path=="/api/batch" else evaluate)(payload)
+            from datetime import datetime,timezone
+            folder=ROOT/"evidence"
+            folder.mkdir(exist_ok=True)
+            with (folder/"history.jsonl").open("a",encoding="utf8") as f:
+                print(json.dumps(dict(utc=datetime.now(timezone.utc).isoformat(),request=payload,result=result)),file=f)
+            self.send_json(200,result)
         except (ValueError,TypeError,KeyError,json.JSONDecodeError) as e:
             self.send_json(400,{"error":str(e)})
         except Exception as e:
