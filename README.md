@@ -11,7 +11,7 @@
 | DEV01 | Graph statistics and bounded subset decisions | 416 differential cases in the DEV03 regression |
 | DEV02 | Fixed anchors, deletion certificates, ordered batches, local workbench | 1,539 distinct cases checked with one and four native workers |
 | **DEV03 · main** | Seeded native sweeps and restartable experiments | [Merged change](https://github.com/jblack874/RC13-ChatGPT-Rust/pull/1) and Windows ARM64 execution |
-| **DEV04 · experimental** | Profiles by cardinality, maximum matching and counterexample search | [Draft development and validation](https://github.com/jblack874/RC13-ChatGPT-Rust/pull/2) · full ARM64 acceptance pending |
+| **DEV04 · experimental** | Whole-graph optimum certificates, anchor profiles and one-edge transitions | [Draft development and validation](https://github.com/jblack874/RC13-ChatGPT-Rust/pull/2) · full ARM64 acceptance pending |
 
 The badge tracks the short integration workflow on `main`. Hardware acceptance, mathematical verification and merging are separate decisions.
 
@@ -53,6 +53,33 @@ The workbench binds to `127.0.0.1:8765` by default. Use **Ctrl+C** to stop it. T
 For a missing `link.exe`, add **Desktop development with C++** and the architecture-specific MSVC tools through Visual Studio Installer. Restart the terminal after installation. VS Code is the editor. The linker comes from the build tools.
 
 </details>
+
+## DEV04 research candidate
+
+Run this section only on the DEV04 branch or its verified release package, from the folder containing `math_sprint.py`. The previous commands exercise the accepted baseline. Use a separate checkout with Python 3.12 or newer. No extra Python packages are required.
+
+```powershell
+python -u math_sprint.py --seconds 1500 --workers auto --resume
+```
+
+The target is approximately 25 minutes. Fixed checks always finish before time-limited sampling. A finite seed cap can end sampling earlier. A compatible interrupted run resumes from completed batches after checking source, native hashes and settings. Progress includes host counters and verified counts. The final private archive contains a summary, numerical results, example proofs, checksums and logs. To replay selected proofs locally, run the following from the same verified source.
+
+```powershell
+$Audit = Get-ChildItem ./evidence/DEV04_*_audit.zip | Sort-Object LastWriteTime -Descending | Select-Object -First 1
+python review04.py $Audit.FullName
+```
+
+| Question | Method | Independent check |
+| --- | --- | --- |
+| What is the largest feasible set in the original graph? | [Rust optimizer](src/bin/opt04.rs) branches on a violated constraint, splits disconnected components and packs disjoint constraints. | [Python checker](cert04.py) replays each upper bound and checks the witness, then computes the optimum with a two-half subset transform. |
+| Can adding an edge change the optimum in either direction? | [Transition census](transitions04.py) tests all single-edge additions that stay within the labeled, four-clique-free domain through order six. | [Whole-graph census](optgates04.py) compares Rust optima with direct subset enumeration and separate Python optimization. |
+| How many outside sets survive at each size? | [Rust profiles](src/bin/math04.rs) enumerate feasible sets. | [Python recurrence](cover04.py) computes the independence polynomial. [Finite catalogues](catalog04.py) add literal checks. |
+
+A witness proves a lower bound. A packing of disjoint constraints bounds the number that can remain. Branching takes the largest child bound, while disconnected constraints allow addition of component bounds plus isolated vertices. [The checker](cert04.py) rejects bad branches, missing children and unreachable records. Only a validated witness and a matching upper bound close a native optimum. A surviving interval remains unresolved even if another method finds the exact answer.
+
+For example, adding a diagonal to a four-cycle turns four maximal edges into two maximal triangles and increases retention from two to three. Closing a five-vertex path into a cycle reduces retention from three to two. These [constructive examples](whole04.py) disprove monotonicity in either direction under edge addition. Holding the original forbidden sets fixed during a search remains essential.
+
+Trials use labeled inputs. The anchor catalogues overlap and are separate from the whole-graph census. Timed trials preserve aggregate counts, reproducible seed ranges and selected proofs. They do not retain a full trace for every seed. Independent Python optimization and certificate replay share the Python constraint builder. Literal finite checks provide a third method on small inputs.
 
 ## Problem definition
 

@@ -2,11 +2,17 @@
   "version": "2.0.0",
   "tasks": [
     {
-      "label": "RC13: Build, verify and benchmark",
+      "label": "RC13 DEV04 full mathematics sprint",
       "type": "shell",
       "command": "python",
       "args": [
-        "start.py"
+        "-u",
+        "math_sprint.py",
+        "--seconds",
+        "1500",
+        "--workers",
+        "auto",
+        "--resume"
       ],
       "options": {
         "cwd": "${workspaceFolder}"
