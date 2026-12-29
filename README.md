@@ -11,7 +11,8 @@
 | DEV01 | Graph statistics and bounded subset decisions | 416 differential cases in the DEV03 regression |
 | DEV02 | Fixed anchors, deletion certificates, ordered batches, local workbench | 1,539 distinct cases checked with one and four native workers |
 | **DEV03 · main** | Seeded native sweeps and restartable experiments | [Merged change](https://github.com/jblack874/RC13-ChatGPT-Rust/pull/1) and Windows ARM64 execution |
-| **DEV04 · experimental** | Whole-graph optimum certificates, anchor profiles and one-edge transitions | [Draft development and validation](https://github.com/jblack874/RC13-ChatGPT-Rust/pull/2) · full ARM64 acceptance pending |
+| **DEV04 · experimental** | Whole-graph optimum certificates, anchor profiles and one-edge transitions | [Draft development and validation](https://github.com/jblack874/RC13-ChatGPT-Rust/pull/2) · ARM64 owner review pending |
+| **DEV05 · experimental** | Conflict-ordered root packing and verification | [Matched 6,000-input experiment](DEV05.md) with separate native and process timings |
 
 The badge tracks the short integration workflow on `main`. Hardware acceptance, mathematical verification and merging are separate decisions.
 
