@@ -22,6 +22,11 @@ def identity(obj):
     return sha256(json.dumps(obj,sort_keys=True,separators=(",",":")).encode()).hexdigest()
 
 
+def progress_row(telemetry, **fields):
+    # Sample time and time of writing the progress entry are different clocks.
+    return dict(telemetry, sample_utc=telemetry.get("utc"), utc=stamp(), **fields)
+
+
 def confirm(cases,answers):
     t = process_time()
     statuses = []
@@ -140,11 +145,11 @@ def research(exe,width,limit,mon,d,key,remaining,resume):
                     elapsed = now-start
                     telemetry = mon.latest
                     certified = sum(f["certified"] for f in state["families"].values())
-                    row = dict(utc=stamp(),elapsed=round(elapsed,2),remaining=round(max(0,seconds-elapsed),2),
+                    row = progress_row(telemetry,elapsed=round(elapsed,2),remaining=round(max(0,seconds-elapsed),2),
                                next_seed=state["next"],certified=certified,unresolved=state["next"]-certified,
                                rate=round((state["next"]-first)/elapsed,2),proof_nodes=state["node_total"],
                                workers=width,checked_jobs_by_worker=counts,queued=len(pending),
-                               family=case["family"],n=case["n"],**telemetry)
+                               family=case["family"],n=case["n"])
                     append(d/"whole_progress.jsonl",row)
                     print(f"  OPT | {row['elapsed']:.0f}s | {certified:,} certified | {row['unresolved']} held | "
                           f"{row['rate']:.0f}/s | {state['node_total']:,} proof nodes | {row['family']} n={row['n']} | "

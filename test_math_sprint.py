@@ -56,3 +56,10 @@ class SprintTests(unittest.TestCase):
                 self.assertEqual(set(z.namelist()),{'summary.json','manifest.json'})
                 self.assertEqual(json.loads(z.read('manifest.json'))['summary.json'],
                                  hashlib.sha256(b'{}').hexdigest())
+
+    def test_progress_preserves_telemetry_timestamp(self):
+        from research04 import progress_row
+        row = progress_row({"cpu_pct":58, "utc":"sample"}, n=17)
+        self.assertEqual((row["sample_utc"],row["n"],row["cpu_pct"]), ("sample",17,58))
+        self.assertNotEqual(row["utc"], "sample")
+        self.assertIsNone(progress_row({},n=3)["sample_utc"])
