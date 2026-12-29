@@ -1,7 +1,8 @@
 [package]
 name = "rc13-kernel"
-version = "0.2.0"
+version = "0.3.0"
 edition = "2021"
+default-run = "rc13-kernel"
 rust-version = "1.70"
 description = "RC13 synthetic exact-graph research kernel"
 publish = false

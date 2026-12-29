@@ -12,4 +12,4 @@ jobs:
         with:
           python-version: '3.12'
       - run: rustup show
-      - run: python start.py
+      - run: python sprint.py --seconds 30 --workers 2
