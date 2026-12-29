@@ -16,3 +16,4 @@ jobs:
       - run: rustup show
       - run: python -m unittest test_cover04 test_corpus04 -v
       - run: python sprint.py --seconds 30 --workers 2
+      - run: python -u math_sprint.py --seconds 30 --workers 2
